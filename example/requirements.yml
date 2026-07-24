@@ -1,0 +1,12 @@
+---
+roles:
+  - name: act-topgen
+    src: https://github.com/wdion-arista/act_topgen.git
+    scm: git
+    # version: v1.1.1
+    version: main
+
+collections:
+  - name: community.general
+  - name: community.docker
+  - name: ansible.posix

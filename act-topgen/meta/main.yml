@@ -1,7 +1,7 @@
 galaxy_info:
   author: emilarista
 
-  description: CE ACT Topology Generation
+  description: CE ACT - Containerlab Topology Generation
   company: Arista
 
   # If the issue tracker for your role is not on github, uncomment the
@@ -15,7 +15,7 @@ galaxy_info:
   # - GPL-3.0-only
   # - Apache-2.0
   # - CC-BY-4.0
-  license: license (GPL-2.0-or-later, MIT, etc)
+  license: Apache-2.0
 
   min_ansible_version: "2.1"
 

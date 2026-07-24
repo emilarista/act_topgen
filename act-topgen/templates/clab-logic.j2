@@ -1,0 +1,177 @@
+{# Build nodes_data.nodes_list #}
+{% set nodes_list = {} %}
+{% set avd_ext_nodes = {} %}
+{% set unique_links = {} %}
+{% set act_links = [] %}
+{% set all_eth_interfaces = {} %}
+{% set ns = namespace(avd_ext_nodes_count = 0) %}
+{% for node in ansible_play_hosts_all | arista.avd.natural_sort %}
+{%     if hostvars[node].ethernet_interfaces is defined %}
+{%         set node_dict = dict() %}
+{%         set nodename = node | replace("_", "-") %}
+{%         do node_dict.update({nodename: dict()}) %}
+{# {%         do node_dict[nodename].update({"ip_addr": "192.168.0.1" ~ loop.index}) %} #}
+{%         set node_mgmt_interfaces = [] %}
+{%         if hostvars[node].management_interfaces is defined and hostvars[node].management_interfaces is mapping %}
+{%             for ifname, ifdata in hostvars[node].management_interfaces.items() %}
+{%                 do ifdata.update({"name": ifname}) %}
+{%                 do node_mgmt_interfaces.append(ifdata) %}
+{%             endfor %}
+{%         elif hostvars[node].management_interfaces is defined %}
+{%             set node_mgmt_interfaces = hostvars[node].management_interfaces %}
+{%         endif %}
+{%         if clab_static_mgmt_ip %}
+{%              for mgmt_if in node_mgmt_interfaces %}
+{%                  set node_mgmt_ip = mgmt_if.ip_address | split("/") %}
+{# {%                  do node_dict[nodename].update({"mgmt-ipv4": node_mgmt_ip[0]}) %} #}
+{# {%                  do node_dict[nodename].update({"mgmt2": hostvars[node].fabric_name}) %} #}
+{#{%                  do node_dict[nodename].env.update({"IPV4": node_mgmt_ip[0]}) %} #}
+{%                  if hostvars[node].clab_mgmt_ip is defined and hostvars[node].clab_mgmt_ip | length > 0 %}
+{%                      do node_dict[nodename].update({"mgmt-ipv4": hostvars[node].clab_mgmt_ip}) %}
+{%                  else %}
+{%                      do node_dict[nodename].update({"mgmt-ipv4": (node_mgmt_ip[0] | default(''))}) %}
+{%                  endif %}
+
+{%                  break %}
+{%              endfor %}
+{%         endif %}
+{%         do node_dict[nodename].update({"kind": "arista_ceos"}) %}
+{%         if clab_device_default  %}
+{%              do node_dict[nodename].update({"startup-config": clab_config_dir ~ "/" ~ nodename ~ ".cfg"}) %}
+{%         else %}
+{%             do node_dict[nodename].update({"startup-config": clab_avd_configs ~ "/" ~ nodename ~ ".cfg"}) %}
+{%         endif %}
+{%         set node_ethernet_interfaces = [] %}
+{#         version 3 of avd uses dict of dicts for interfaces #}
+{%         if hostvars[node].ethernet_interfaces is defined and hostvars[node].ethernet_interfaces is mapping %}
+{%             for ifname, ifdata in hostvars[node].ethernet_interfaces.items() %}
+{%                 do ifdata.update({"name": ifname}) %}
+{%                 do node_ethernet_interfaces.append(ifdata) %}
+{%             endfor %}
+{%         else %}
+{%             set node_ethernet_interfaces = hostvars[node].ethernet_interfaces %}
+{%         endif %}
+{#         building links definition as per new ACT standard #}
+{%         if not act_use_old_connections %}
+{%             for ifdata in node_ethernet_interfaces %}
+{#                 AVD 6.x moved peer fields under metadata; fall back to top-level for AVD 5.x #}
+{%                 set _peer = ifdata.get("metadata", {}).get("peer", ifdata.get("peer")) %}
+{%                 set _peer_interface = ifdata.get("metadata", {}).get("peer_interface", ifdata.get("peer_interface")) %}
+{%                 set _peer_type = ifdata.get("metadata", {}).get("peer_type", ifdata.get("peer_type", "")) %}
+{%                 if _peer is not none and _peer_interface is not none and "." not in ifdata.name %}
+{#                     add fabric nodes #}
+{%                     if _peer in ansible_play_hosts_all or (act_add_connected_nodes == true and _peer_type in clab_connected_nodes_map) %}
+{%                         set link_nodes = [node | replace("_", "-"), _peer | replace("_", "-")] | join("_") %}
+{%                         set link_ifs = [ifdata.name, _peer_interface] | join("_") %}
+{#                         collect interfaces for interface mapping #}
+{%                         set _eth_local = ifdata.name | replace("/", "_") | replace("Ethernet", "eth") %}
+{%                         set _eth_peer = _peer_interface | replace("/", "_") | replace("Ethernet", "eth") %}
+{%                         do all_eth_interfaces.update({_eth_local: ifdata.name, _eth_peer: _peer_interface}) %}
+{%                         if link_nodes not in unique_links %}
+{%                             do unique_links.update({link_nodes: [link_ifs]}) %}
+{%                         elif link_ifs not in unique_links[link_nodes] %}
+{%                             do unique_links[link_nodes].append(link_ifs) %}
+{%                         endif %}
+{#                         add external nodes to topology while we're looking at peers #}
+{%                         if act_add_connected_nodes == true and _peer_type in clab_connected_nodes_map %}
+{%                             set peer_node = _peer | replace("_", "-") %}
+{%                             set avd_ext_node_neighbordict = dict() %}
+{%                             if peer_node not in avd_ext_nodes and peer_node not in ansible_play_hosts_all %}
+{%                                 do avd_ext_nodes.update({peer_node: dict()}) %}
+{%                                 set mgmt_ip = act_connected_nodes_range | ansible.utils.ipaddr('network') | ansible.utils.ipmath(ns.avd_ext_nodes_count)  %}
+{%                                 set ns.avd_ext_nodes_count = ns.avd_ext_nodes_count + 1 %}
+{%                                 do avd_ext_nodes[peer_node].update({"kind": clab_connected_nodes_map[_peer_type]}) %}
+{%                                 if hostvars[peer_node].clab_mgmt_ip is defined and hostvars[peer_node].clab_mgmt_ip | length > 0 %}
+{%                                     do avd_ext_nodes[peer_node].update({"mgmt-ipv4": hostvars[peer_node].clab_mgmt_ip}) %}
+{%                                 else %}
+{%                                   if node_mgmt_ip is defined and node_mgmt_ip | length > 0 %}
+{%                                     do avd_ext_nodes[peer_node].update({"mgmt-ipv4": node_mgmt_ip[0] | default('')} ) %}
+{%                                   endif %}
+{%                                 endif %}
+{%                             endif %}
+{%                         endif %}
+{%                     endif %}
+{%                 endif %}
+{%             endfor %}
+{%             for nodepair, links in unique_links.items() %}
+{%                 for ifpair in links %}
+{%                     set nodes = nodepair | split("_") %}
+{%                     set interfaces = ifpair | split("_") %}
+{%                     set interface_0 = interfaces[0] | replace("/", "_") | replace("Ethernet", "eth") %}
+{%                     set interface_1 = interfaces[1] | replace("/", "_") | replace("Ethernet", "eth") %}
+{%                     set connection = [ nodes[0] ~ ":" ~ interface_0, nodes[1] ~ ":" ~ interface_1 ] | sort %}
+{%                     if {"endpoints": connection} not in act_links %}
+{%                         do act_links.append({"endpoints": connection}) %}
+{%                     endif %}
+{%                 endfor %}
+{%             endfor %}
+{%         endif %}
+{#         old ACT standard way to build node connections #}
+{%         for ifdata in node_ethernet_interfaces %}
+{#             AVD 6.x moved peer fields under metadata; fall back to top-level for AVD 5.x #}
+{%             set _peer = ifdata.get("metadata", {}).get("peer", ifdata.get("peer")) %}
+{%             set _peer_interface = ifdata.get("metadata", {}).get("peer_interface", ifdata.get("peer_interface")) %}
+{%             set _peer_type = ifdata.get("metadata", {}).get("peer_type", ifdata.get("peer_type", "")) %}
+{%             if _peer is not none and _peer_interface is not none and "." not in ifdata.name %}
+{#                 add fabric connected nodes #}
+{%                 if _peer in ansible_play_hosts_all and act_use_old_connections %}
+{%                     set neighbordict = dict() %}
+{%                     do neighbordict.update({"neighborDevice": _peer | replace("_", "-")}) %}
+{%                     do neighbordict.update({"neighborPort": _peer_interface}) %}
+{%                     do neighbordict.update({"port": ifdata.name}) %}
+{%                     do node_dict[nodename]["neighbors"].append(neighbordict) %}
+{#                 add non-fabric connected nodes if toggle is set and peer_type is within given map #}
+{%                 elif act_add_connected_nodes == true and _peer_type in clab_connected_nodes_map and act_use_old_connections %}
+{%                     set peer_node = _peer | replace("_", "-") %}
+{%                     set avd_ext_node_neighbordict = dict() %}
+{%                     do avd_ext_node_neighbordict.update({"neighborDevice": nodename}) %}
+{%                     do avd_ext_node_neighbordict.update({"neighborPort": ifdata.name}) %}
+{%                     do avd_ext_node_neighbordict.update({"port": _peer_interface}) %}
+{%                     if peer_node not in avd_ext_nodes and peer_node not in ansible_play_hosts_all %}
+{%                         do avd_ext_nodes.update({peer_node: dict()}) %}
+{%                         set mgmt_ip = act_connected_nodes_range | ansible.utils.ipaddr('network') | ansible.utils.ipmath(ns.avd_ext_nodes_count)  %}
+{%                         set ns.avd_ext_nodes_count = ns.avd_ext_nodes_count + 1 %}
+{%                         do avd_ext_nodes[peer_node].update({"kind2": clab_connected_nodes_map[_peer_type]}) %}
+{%                         do avd_ext_nodes[peer_node].update({"neighbors": []}) %}
+{%                         do avd_ext_nodes[peer_node]["neighbors"].append(avd_ext_node_neighbordict) %}
+{%                     else %}
+{%                         do avd_ext_nodes[peer_node]["neighbors"].append(avd_ext_node_neighbordict) %}
+{%                     endif %}
+{%                     set neighbordict = dict() %}
+{%                     do neighbordict.update({"neighborDevice": _peer | replace("_", "-")}) %}
+{%                     do neighbordict.update({"neighborPort": _peer_interface}) %}
+{%                     do neighbordict.update({"port": ifdata.name}) %}
+{%                     do node_dict[nodename]["neighbors"].append(neighbordict) %}
+{%                 endif %}
+{%             endif %}
+{%         endfor %}
+{%         do nodes_list.update(node_dict) %}
+{#      Add default ports to the node #}
+{%     endif %}
+{% endfor %}
+{# Add the other nodes to the list #}
+{% for node in avd_ext_nodes %}
+{%     do nodes_list.update({ node: avd_ext_nodes[node] }) %}
+{% endfor %}
+{% if clab_add_tools_server %}
+{%   set node_tool_dict = dict() %}
+{%   do node_tool_dict.update({ "tools-server": {"kind": "linux"}}) %}
+{%   if clab_tools_server_ip %}
+{%     do node_tool_dict["tools-server"].update({"mgmt-ipv4": clab_tools_server_ip}) %}
+{%   endif %}
+{%   do nodes_list.update(node_tool_dict) %}
+{# {%   do nodes_list.update({"tools-server": {"kind": "linux","mgmt-ipv4": clab_tools_server_ip,"env": {"STATIC_ROUTE": "10.0.0.0/8", "GW": "172.20.20.1" }}}) %} #}
+{% endif %}
+{% set nodes_data.nodes = {"nodes": nodes_list} %}
+{# Build Topology #}
+{% set kinds = dict() %}
+{% do kinds.update({"arista_ceos": {"enforce-startup-config": true, "image": clab_eos_version, "startup-config": clab_config_dir ~ "/" ~ clab_config_default, "env": {"USERNAME": act_device_user, "PASSWORD": act_device_password, "CLAB_MGMT_VRF": "MGMT"}, "binds": [clab_interface_mapping_file ~ ":/mnt/flash/EosIntfMapping.json:ro"]}}) %}
+{# {% do kind.update({"generic": {"username": act_device_user, "password": act_device_password, "version": act_generic_os_version}}) %} #}
+{% do kinds.update({"linux": {"image": clab_linux_image, "env" : {"USERNAME": "admin", "PASSWORD": "admin" }}}) %}
+{# {% do kinds.update({"generic": {"image": clab_linux_image, "env" : {"USERNAME": "admin", "PASSWORD": "admin" }}}) %} #}
+{# {% set t_kinds = dict({"kind": kinds})  %} #}
+{% set topology.kinds = dict({"kinds": kinds})  %}
+{% set topology.nodes = dict({"nodes": nodes_list})  %}
+{% set topology.act_links = {"links": act_links} %}
+{% set topology.all_eth_interfaces = all_eth_interfaces %}
+

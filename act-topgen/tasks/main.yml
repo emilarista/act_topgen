@@ -4,14 +4,33 @@
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
-    mode: 0775
+    mode: "0775"
   loop:
     - "{{ output_folder }}"
   delegate_to: localhost
   run_once: true
 
+- name: Check if 'clab/intended/structured_configs' directory exists
+  ansible.builtin.stat:
+    path: "{{ clab_structured_folder | default('clab/intended/structured_configs') }}"
+  register: clab_intended_structure_stat
+  delegate_to: localhost
+
+# - name: Include device structured configuration variables
+#   ansible.builtin.include_vars: "{{ filename | trim }}"
+#   delegate_to: localhost
+#   vars:
+#     filename: >-
+#       {% if clab_intended_structure_stat.stat.exists and clab_intended_structure_stat.stat.isdir %}
+#       {{ clab_structured_folder | default('clab/intended/structured_configs') }}/{{ inventory_hostname }}.{{ avd_structured_config_file_format }}
+#       {% else %}
+#       {{ structured_folder }}/{{ inventory_hostname }}.{{ avd_structured_config_file_format }}
+#       {% endif %}
+#   tags:
+#     - always
+
 - name: Include device structured configuration variables
-  include_vars: "{{ filename }}"
+  ansible.builtin.include_vars: "{{ filename }}"
   delegate_to: localhost
   vars:
     filename: "{{ structured_folder }}/{{ inventory_hostname }}.{{ avd_structured_config_file_format }}"
@@ -21,7 +40,51 @@
 - name: Build topology
   delegate_to: localhost
   run_once: true
-  template:
+  ansible.builtin.template:
     src: main.j2
     dest: "{{ output_folder }}/{{ output_filename }}"
-    mode: 0664
+    mode: "0664"
+
+# Clab
+- name: Create required clab output directories if not present
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0775"
+  loop:
+    - "{{ clab_output_folder }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Create required clab/config output directories if not present
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0775"
+  loop:
+    - "{{ clab_output_folder }}/{{ clab_config_dir }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Build topology Clab
+  delegate_to: localhost
+  run_once: true
+  ansible.builtin.template:
+    src: clab-main.j2
+    dest: "{{ clab_output_folder }}/{{ clab_output_filename }}"
+    mode: "0664"
+
+- name: Generate cEOS interface mapping file
+  delegate_to: localhost
+  run_once: true
+  ansible.builtin.template:
+    src: clab-interface-mapping.j2
+    dest: "{{ clab_output_folder }}/{{ clab_interface_mapping_file }}"
+    mode: "0664"
+
+- name: Build basefile clab
+  delegate_to: localhost
+  ansible.builtin.template:
+    src: clab-config-base.j2
+    dest: "{{ clab_output_folder }}/{{ clab_config_dir }}/{{ inventory_hostname }}.cfg"
+    mode: "0664"
